@@ -1,4 +1,4 @@
-import { Activity, BookOpen, CheckCircle2, Clock, Library, Sparkles } from 'lucide-react';
+import { Activity, BookOpen, CheckCircle2, Clock, Library } from 'lucide-react';
 import PageLayout from '../components/layout/PageLayout.jsx';
 import SummaryCard from '../components/dashboard/SummaryCard.jsx';
 import TodaySchedule from '../components/dashboard/TodaySchedule.jsx';
@@ -43,10 +43,10 @@ export default function Dashboard() {
               good study energy today
             </p>
             <h2 className="mt-1.5 text-2xl font-extrabold tracking-[-0.03em] text-[var(--text-primary)] sm:text-3xl">
-              Your StudyMate hub is live.
+              Your StudyMate workspace is ready.
             </h2>
             <p className="mt-1.5 max-w-xl text-sm text-[var(--text-primary)]/70">
-              Your Study Library, reading logs, schedules, activity history, tasks, and analytics connect your study workflow with data stored locally in this browser.
+              Your study data stays private to your account, syncs across devices, and remains available offline in this browser.
             </p>
           </div>
 
@@ -61,7 +61,7 @@ export default function Dashboard() {
             index="01/04"
             label="Total Resources"
             value={padCount(totalCount)}
-            subtext={totalCount > 0 ? 'Live from IndexedDB' : 'Add your first resource'}
+            subtext={totalCount > 0 ? 'Saved locally · syncs to your account' : 'Add your first resource'}
             icon={Library}
             accent="purple"
           />
@@ -130,63 +130,6 @@ export default function Dashboard() {
           <div className="space-y-6 xl:col-span-5">
             <TodaySchedule />
             <UpcomingTasks />
-
-            <ArchCard tone="white">
-              <div className="flex items-center justify-between gap-2 pb-3">
-                <span className="inline-flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
-                  <Sparkles size={15} className="text-[var(--accent-orange)]" />
-                  Build Roadmap Snapshot
-                </span>
-                <MonoBadge tone="lavender">Phase 8 of 9</MonoBadge>
-              </div>
-              <ul className="divide-y divide-[var(--border-color)] border-t border-[var(--border-color)] text-xs">
-                <li className="flex items-center justify-between py-2.5">
-                  <span className="inline-flex items-center gap-2 text-[var(--text-primary)]/80">
-                    <span className="h-1.5 w-1.5 bg-[var(--primary-purple)]" />
-                    Phases 1–5 · Library, APIs &amp; Tracker
-                  </span>
-                  <span className="font-mono text-[10px] font-semibold text-[var(--primary-purple)]">
-                    DONE
-                  </span>
-                </li>
-                <li className="flex items-center justify-between py-2.5">
-                  <span className="inline-flex items-center gap-2 font-semibold text-[var(--text-primary)]">
-                    <span className="h-1.5 w-1.5 bg-[var(--accent-orange)]" />
-                    Phase 6 · Scheduling &amp; Smart Reminders
-                  </span>
-                  <span className="font-mono text-[10px] font-semibold text-[var(--primary-purple)]">
-                    DONE
-                  </span>
-                </li>
-                <li className="flex items-center justify-between py-2.5">
-                  <span className="inline-flex items-center gap-2 font-semibold text-[var(--text-primary)]">
-                    <span className="h-1.5 w-1.5 bg-[var(--accent-orange)]" />
-                    Phase 7 · Automatic Activity Tracking
-                  </span>
-                  <span className="font-mono text-[10px] font-semibold text-[var(--primary-purple)]">
-                    DONE
-                  </span>
-                </li>
-                <li className="flex items-center justify-between py-2.5">
-                  <span className="inline-flex items-center gap-2 text-[var(--text-primary)]/60">
-                    <span className="h-1.5 w-1.5 bg-[var(--soft-lavender)]" />
-                    Phase 8 · Analytics &amp; Tasks
-                  </span>
-                  <span className="font-mono text-[10px] font-semibold text-[var(--primary-purple)]">
-                    DONE
-                  </span>
-                </li>
-                <li className="flex items-center justify-between py-2.5">
-                  <span className="inline-flex items-center gap-2 text-[var(--text-primary)]/60">
-                    <span className="h-1.5 w-1.5 bg-[var(--soft-lavender)]" />
-                    Phase 9 · Testing &amp; Documentation
-                  </span>
-                  <span className="font-mono text-[10px] text-[var(--text-secondary)]">
-                    NEXT
-                  </span>
-                </li>
-              </ul>
-            </ArchCard>
           </div>
         </div>
       </div>

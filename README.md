@@ -1,6 +1,6 @@
 # StudyMate
 
-StudyMate is a React study-planning prototype for managing learning resources, reading progress, recurring study schedules, reminders, and study activity. Resources, reading logs, schedules, notifications, application sessions, study sessions, and activity events are stored locally in IndexedDB.
+StudyMate is a React study-planning prototype for managing learning resources, reading progress, recurring study schedules, reminders, and study activity. Signed-in users' data is cached in account-specific IndexedDB databases and synchronized to their private Supabase account when online.
 
 ## Run locally
 
@@ -13,6 +13,14 @@ npm run dev
 ```
 
 Use `npm run lint`, `npm run test`, and `npm run build` to check the project.
+
+## Supabase accounts and data sync
+
+Configure `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env.local`. In the Supabase dashboard, run [`supabase/migrations/0001_studymate_user_data.sql`](./supabase/migrations/0001_studymate_user_data.sql) in the SQL Editor. It creates the user-owned records table, row-level security policies, and private file bucket used by the app. Do not put a Supabase service-role key in the frontend.
+
+Set the Supabase Auth Site URL to `http://localhost:5173` and add `http://localhost:5173/auth` to the allowed redirect URLs for local development. Use the deployed app's origin and auth callback URL when deploying.
+
+IndexedDB remains the local cache and keeps queued changes while offline; the app syncs them when connectivity returns. Signing out does not delete the account's local database or pending sync queue. On the next sign-in to that account, queued changes are sent before cloud records are restored. On the first sign-in in a browser with existing anonymous StudyMate data, the app asks whether to import it into the account or start fresh. Starting fresh does not delete that anonymous browser data. Uploaded files use the private Supabase Storage bucket. Records and files are isolated by account.
 
 ## Global book API (Cloudflare Workers)
 
@@ -41,7 +49,7 @@ Reminder preferences are saved in this browser. Advance notice is configured per
 
 ## Phase 7: automatic activity tracking
 
-Application presence is counted only while the StudyMate tab is visible. Active study time is counted only in a study session explicitly started from the Reading Tracker, while the page is visible and before the configurable inactivity threshold (five minutes by default). Hiding the tab or reaching that threshold pauses the study session; the first interaction resumes an automatic pause, while manual pauses require an explicit resume. Activity preferences and history stay on this device. After an interruption, open sessions are recovered at their last saved time, so offline time is not added. These signals estimate engagement and do not prove attention or comprehension.
+Application presence is counted only while the StudyMate tab is visible. Active study time is counted only in a study session explicitly started from the Reading Tracker, while the page is visible and before the configurable inactivity threshold (five minutes by default). Hiding the tab or reaching that threshold pauses the study session; the first interaction resumes an automatic pause, while manual pauses require an explicit resume. Signed-in activity history syncs with the account; activity preferences are saved per account in this browser. After an interruption, open sessions are recovered at their last saved time, so offline time is not added. These signals estimate engagement and do not prove attention or comprehension.
 
 ## Online book previews
 
@@ -53,12 +61,12 @@ The Reading Tracker's concept and dictionary suggestions are drawn from each res
 
 ## Phase 8: analytics and tasks
 
-Academic tasks support local create, edit, complete/reopen, delete, due dates, categories, priorities, and status/priority filters. The dashboard surfaces the nearest open deadlines. Analytics compares active study intervals with visible app presence for today, this week, and this month; shows a 7-day comparison chart; and summarizes pages/chapters read, session lengths, task completion, and average library progress. Records remain in this browser's IndexedDB.
+Academic tasks support create, edit, complete/reopen, delete, due dates, categories, priorities, and status/priority filters. The dashboard surfaces the nearest open deadlines. Analytics compares active study intervals with visible app presence for today, this week, and this month; shows a 7-day comparison chart; and summarizes pages/chapters read, session lengths, task completion, and average library progress. Signed-in records are cached in this browser's IndexedDB and synchronized to Supabase; anonymous records remain local.
 
 ## JSONPlaceholder API demonstration
 
 The Tasks page fetches and displays five sample todos from JSONPlaceholder with loading, error, and retry states. These are read-only mock records, separate from StudyMate's IndexedDB tasks; JSONPlaceholder does not persist writes.
 
-## Remaining proposal work
+## Phase 9: testing and demonstration
 
-The proposal's Phase 9 is end-to-end acceptance/edge-case testing, responsive UI checks, and presentation/report preparation. Run the local checks above before that review.
+The Phase 9 acceptance report and demo run-through are in [`docs/phase-9-acceptance-report.md`](./docs/phase-9-acceptance-report.md). The report separates automated/local checks from live account checks that still need a real Supabase sign-in. Run the local checks above before a demonstration.

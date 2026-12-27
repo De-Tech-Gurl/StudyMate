@@ -1,22 +1,35 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AppContext } from './appContext.js';
+import { useAuth } from '../hooks/useAuth.js';
+import LocalDataImportDialog from '../components/auth/LocalDataImportDialog.jsx';
+import {
+  fetchCloudStudyRecords,
+  flushPendingCloudChanges,
+} from '../services/cloudSync.js';
+import { groupCloudStudyRecords } from '../utils/cloudRecords.js';
 import {
   deleteNotificationRecord,
   deleteReadingLogRecord,
   deleteResourceRecord,
   deleteScheduleRecord,
   deleteTaskRecord,
+  getLegacyStudyDataSnapshot,
   getAllNotifications,
   getAllReadingLogs,
   getAllResources,
   getAllSchedules,
   getAllTasks,
   getFileBlob,
+  getSyncState,
+  importLegacyStudyData,
+  replaceAccountStudyData,
   saveNotificationRecord,
   saveReadingLogRecord,
   saveResourceRecord,
   saveScheduleRecord,
   saveTaskRecord,
+  setStorageAccountId,
+  setSyncState,
 } from '../services/storage.js';
 import {
   evaluateNewReminders,
@@ -36,8 +49,27 @@ function readLegacyStaged() {
   }
 }
 
+function hasLocalStudyData(snapshot) {
+  return Object.values(snapshot).some((records) => Array.isArray(records) && records.length > 0);
+}
+
+function countLocalStudyData(snapshot) {
+  return Object.values(snapshot).reduce(
+    (count, records) => count + (Array.isArray(records) ? records.length : 0),
+    0,
+  );
+}
+
+async function restoreAccountFromCloud(userId) {
+  await flushPendingCloudChanges(userId);
+  const records = await fetchCloudStudyRecords(userId);
+  await replaceAccountStudyData(groupCloudStudyRecords(records));
+}
+
 export function AppProvider({ children }) {
-  const activityTracker = useActivityTracker();
+  const { user } = useAuth();
+  const accountId = user?.id || null;
+  setStorageAccountId(accountId);
   const [resources, setResources] = useState([]);
   const [readingLogs, setReadingLogs] = useState([]);
   const [schedules, setSchedules] = useState([]);
@@ -45,7 +77,17 @@ export function AppProvider({ children }) {
   const [notifications, setNotifications] = useState([]);
   const [isLibraryLoading, setIsLibraryLoading] = useState(true);
   const [libraryError, setLibraryError] = useState('');
+  const [syncError, setSyncError] = useState('');
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [legacyImportRequired, setLegacyImportRequired] = useState(false);
+  const [legacyImportCount, setLegacyImportCount] = useState(0);
+  const [isImportingLegacy, setIsImportingLegacy] = useState(false);
+  const [legacyImportError, setLegacyImportError] = useState('');
   const [legacyStagedBooks, setLegacyStagedBooks] = useState(readLegacyStaged);
+  const activityTracker = useActivityTracker({
+    enabled: !isLibraryLoading && !legacyImportRequired,
+    accountId,
+  });
 
   const refreshResources = useCallback(async () => {
     try {
@@ -69,37 +111,153 @@ export function AppProvider({ children }) {
     }
   }, []);
 
+  const importLocalData = useCallback(async () => {
+    if (!accountId) return;
+    setIsImportingLegacy(true);
+    setLegacyImportError('');
+    try {
+      const snapshot = await getLegacyStudyDataSnapshot();
+      await importLegacyStudyData(snapshot, accountId);
+      await setSyncState('legacy-data-import', 'imported');
+      try {
+        await restoreAccountFromCloud(accountId);
+        setSyncError('');
+      } catch (error) {
+        setSyncError(error.message || 'Your data is saved locally and will sync when connected.');
+      }
+      setLegacyImportRequired(false);
+      await refreshResources();
+    } catch (error) {
+      setLegacyImportError(error.message || 'Could not import this browser’s StudyMate data.');
+    } finally {
+      setIsImportingLegacy(false);
+    }
+  }, [accountId, refreshResources]);
+
+  const startWithCloudData = useCallback(async () => {
+    if (!accountId) return;
+    setIsImportingLegacy(true);
+    setLegacyImportError('');
+    try {
+      await setSyncState('legacy-data-import', 'skipped');
+      try {
+        await restoreAccountFromCloud(accountId);
+        setSyncError('');
+      } catch (error) {
+        setSyncError(error.message || 'Cloud sync is unavailable; local changes are queued.');
+      }
+      setLegacyImportRequired(false);
+      await refreshResources();
+    } catch (error) {
+      setLegacyImportError(error.message || 'Could not start the account workspace.');
+    } finally {
+      setIsImportingLegacy(false);
+    }
+  }, [accountId, refreshResources]);
+
+  useEffect(() => {
+    if (!accountId || legacyImportRequired) return undefined;
+
+    let cancelled = false;
+    let syncing = false;
+    const syncNow = async (restoreCloud = false) => {
+      if (syncing) return;
+      if (!window.navigator.onLine) {
+        setSyncError('Offline. Changes are saved on this device and queued for sync.');
+        return;
+      }
+
+      syncing = true;
+      setIsSyncing(true);
+      try {
+        if (restoreCloud) {
+          await restoreAccountFromCloud(accountId);
+          await refreshResources();
+        } else {
+          await flushPendingCloudChanges(accountId);
+        }
+        if (!cancelled) setSyncError('');
+      } catch (error) {
+        if (!cancelled) {
+          setSyncError(error.message || 'Cloud sync failed; changes remain queued on this device.');
+        }
+      } finally {
+        syncing = false;
+        if (!cancelled) setIsSyncing(false);
+      }
+    };
+
+    const handleQueueChange = () => syncNow();
+    const handleOnline = () => syncNow(true);
+    window.addEventListener('studymate:sync-queued', handleQueueChange);
+    window.addEventListener('online', handleOnline);
+    const intervalId = window.setInterval(handleQueueChange, 30000);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('studymate:sync-queued', handleQueueChange);
+      window.removeEventListener('online', handleOnline);
+      window.clearInterval(intervalId);
+    };
+  }, [accountId, legacyImportRequired, refreshResources]);
+
   useEffect(() => {
     let cancelled = false;
 
-    Promise.all([
-      getAllResources(),
-      getAllReadingLogs(),
-      getAllSchedules(),
-      getAllNotifications(),
-      getAllTasks(),
-    ])
-      .then(([items, logs, scheds, notifs, taskItems]) => {
+    async function loadAccountData() {
+      try {
+        if (accountId) {
+          const importChoice = await getSyncState('legacy-data-import');
+          if (!importChoice) {
+            const localSnapshot = await getLegacyStudyDataSnapshot();
+            if (hasLocalStudyData(localSnapshot)) {
+              if (!cancelled) {
+                setLegacyImportCount(countLocalStudyData(localSnapshot));
+                setLegacyImportRequired(true);
+              }
+              return;
+            }
+            await setSyncState('legacy-data-import', 'empty');
+          }
+
+          try {
+            await restoreAccountFromCloud(accountId);
+            if (!cancelled) setSyncError('');
+          } catch (error) {
+            if (!cancelled) {
+              setSyncError(error.message || 'Cloud sync is unavailable; local changes are queued.');
+            }
+          }
+        } else if (!cancelled) {
+          setSyncError('');
+        }
+
+        const [items, logs, scheds, notifs, taskItems] = await Promise.all([
+          getAllResources(),
+          getAllReadingLogs(),
+          getAllSchedules(),
+          getAllNotifications(),
+          getAllTasks(),
+        ]);
         if (cancelled) return;
         setResources(items);
         setReadingLogs(logs);
         setSchedules(scheds);
         setNotifications(notifs);
         setTasks(taskItems);
-        setLibraryError('');
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setLibraryError(err.message || 'Could not load your local library.');
-      })
-      .finally(() => {
+      } catch (err) {
+        if (!cancelled) setLibraryError(err.message || 'Could not load your local library.');
+      } finally {
         if (!cancelled) setIsLibraryLoading(false);
-      });
+      }
+    }
+
+    loadAccountData();
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [accountId]);
 
   // Run reminder evaluator cleanly when data loads and every 30s while app is open
   const runReminderCheck = useCallback(async () => {
@@ -428,6 +586,8 @@ export function AppProvider({ children }) {
         notifications,
         isLibraryLoading,
         libraryError,
+        syncError,
+        isSyncing,
         refreshResources,
         addResource,
         updateResource,
@@ -452,9 +612,37 @@ export function AppProvider({ children }) {
         legacyStagedBooks,
         importLegacyStaged,
         dismissLegacyStaged,
+        importLocalData,
+        startWithCloudData,
       }}
     >
       {children}
+      {syncError && (
+        <div
+          role="status"
+          className="fixed right-4 bottom-4 z-[70] max-w-sm rounded-xl border border-[var(--border-color)] bg-white px-4 py-3 text-xs leading-relaxed text-[var(--text-primary)] shadow-lg"
+        >
+          <span className="font-semibold text-[#9A5B09]">Cloud sync delayed.</span>{' '}
+          {syncError}
+        </div>
+      )}
+      {isSyncing && !syncError && (
+        <div
+          role="status"
+          className="fixed right-4 bottom-4 z-[70] rounded-xl border border-[var(--border-color)] bg-white px-4 py-3 text-xs text-[var(--text-primary)] shadow-lg"
+        >
+          Syncing your account…
+        </div>
+      )}
+      {legacyImportRequired && (
+        <LocalDataImportDialog
+          recordCount={legacyImportCount}
+          busy={isImportingLegacy}
+          error={legacyImportError}
+          onImport={importLocalData}
+          onStartFresh={startWithCloudData}
+        />
+      )}
     </AppContext.Provider>
   );
 }

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import {
   Activity,
@@ -8,11 +9,13 @@ import {
   CheckSquare,
   LayoutDashboard,
   Library,
+  LogOut,
   Settings,
   Sparkles,
   X,
 } from 'lucide-react';
 import StudyMateLogo from '../ui/StudyMateLogo.jsx';
+import { useAuth } from '../../hooks/useAuth.js';
 
 const navGroups = [
   {
@@ -40,6 +43,23 @@ const navGroups = [
 ];
 
 export default function Sidebar({ mobileOpen = false, onClose }) {
+  const { signOut } = useAuth();
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState('');
+
+  async function handleSignOut() {
+    setSigningOut(true);
+    setSignOutError('');
+    try {
+      const { error } = await signOut();
+      if (error) throw error;
+    } catch (error) {
+      setSignOutError(error.message || 'Could not sign out.');
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
   const sidebarInner = (
     <div className="flex h-full flex-col border-r border-[var(--border-color)] bg-white">
       <div className="flex h-[72px] items-center justify-between border-b border-[var(--border-color)] px-5">
@@ -107,19 +127,16 @@ export default function Sidebar({ mobileOpen = false, onClose }) {
       </nav>
 
       <div className="border-t border-[var(--border-color)] p-3.5 space-y-2.5">
-        <div className="rounded-2xl border border-[var(--soft-lavender)] bg-[var(--pale-lavender)]/75 p-3">
-          <div className="flex items-center justify-between">
-            <span className="font-mono-label inline-flex items-center gap-1.5 text-[10px] font-semibold text-[var(--primary-purple)]">
-              <span className="h-2 w-2 rounded-full bg-[var(--accent-orange)]" />
-              Activity Tracking
-            </span>
-            <span className="font-mono text-[10px] text-[var(--text-primary)]/60">PH 7</span>
-          </div>
-          <p className="mt-1.5 text-xs leading-snug text-[var(--text-primary)]/70">
-            Visible app time and active study time are tracked separately.
-          </p>
-        </div>
-
+        {signOutError && <p role="alert" className="px-1 text-[11px] text-[#9A3434]">{signOutError}</p>}
+        <button
+          type="button"
+          onClick={handleSignOut}
+          disabled={signingOut}
+          className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-color)] px-3 text-xs font-semibold text-[var(--text-primary)]/80 transition-colors hover:border-[var(--soft-lavender)] hover:bg-[var(--pale-lavender)]/60 hover:text-[var(--primary-purple)] disabled:cursor-wait disabled:opacity-60"
+        >
+          <LogOut size={14} />
+          {signingOut ? 'Signing out…' : 'Sign out'}
+        </button>
         <Link
           to="/"
           onClick={onClose}

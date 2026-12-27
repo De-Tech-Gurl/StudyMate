@@ -1,8 +1,19 @@
 // Lightweight, zero-dependency IndexedDB layer for StudyMate.
 // Keeps structured study records and binary file blobs out of localStorage.
+import { supabase } from '../lib/supabase.js';
 
 const DB_NAME = 'studymate_db';
-const DB_VERSION = 5;
+const DB_VERSION = 7;
+const STUDY_DATA_STORES = [
+  'resources',
+  'readingLogs',
+  'schedules',
+  'notifications',
+  'appSessions',
+  'studySessions',
+  'activityEvents',
+  'tasks',
+];
 
 export const STORES = {
   RESOURCES: 'resources',
@@ -14,20 +25,27 @@ export const STORES = {
   STUDY_SESSIONS: 'studySessions',
   ACTIVITY_EVENTS: 'activityEvents',
   TASKS: 'tasks',
+  SYNC_QUEUE: 'syncQueue',
+  SYNC_STATE: 'syncState',
 };
 
-let dbPromise = null;
+let activeAccountId = null;
+const dbPromises = new Map();
 
-function openDatabase() {
-  if (dbPromise) return dbPromise;
+export function setStorageAccountId(accountId) {
+  activeAccountId = accountId || null;
+}
 
-  dbPromise = new Promise((resolve, reject) => {
+function openDatabase(databaseName = activeAccountId ? `${DB_NAME}_${activeAccountId}` : DB_NAME) {
+  if (dbPromises.has(databaseName)) return dbPromises.get(databaseName);
+
+  const dbPromise = new Promise((resolve, reject) => {
     if (typeof window === 'undefined' || !window.indexedDB) {
       reject(new Error('IndexedDB is not supported in this browser.'));
       return;
     }
 
-    const request = window.indexedDB.open(DB_NAME, DB_VERSION);
+    const request = window.indexedDB.open(databaseName, DB_VERSION);
 
     request.onupgradeneeded = (event) => {
       const db = event.target.result;
@@ -84,22 +102,30 @@ function openDatabase() {
         tasksStore.createIndex('completedAt', 'completedAt', { unique: false });
         tasksStore.createIndex('updatedAt', 'updatedAt', { unique: false });
       }
+
+      if (!db.objectStoreNames.contains(STORES.SYNC_QUEUE)) {
+        db.createObjectStore(STORES.SYNC_QUEUE, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORES.SYNC_STATE)) {
+        db.createObjectStore(STORES.SYNC_STATE, { keyPath: 'id' });
+      }
     };
 
     request.onsuccess = () => {
       const db = request.result;
       db.onversionchange = () => {
         db.close();
-        dbPromise = null;
+        dbPromises.delete(databaseName);
       };
       resolve(db);
     };
     request.onerror = () => {
-      dbPromise = null;
+      dbPromises.delete(databaseName);
       reject(request.error || new Error('Failed to open local StudyMate database.'));
     };
   });
 
+  dbPromises.set(databaseName, dbPromise);
   return dbPromise;
 }
 
@@ -115,6 +141,164 @@ function createId(prefix = 'res') {
     return `${prefix}-${crypto.randomUUID()}`;
   }
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function decodeFileName(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return 'attachment';
+  }
+}
+
+async function queueCloudChange(collection, recordId, payload = null) {
+  if (!activeAccountId) return;
+
+  const db = await openDatabase();
+  const change = {
+    id: `${collection}:${recordId}`,
+    userId: activeAccountId,
+    collection,
+    recordId,
+    operation: payload ? 'upsert' : 'delete',
+    payload,
+    updatedAt: new Date().toISOString(),
+  };
+  const tx = db.transaction(STORES.SYNC_QUEUE, 'readwrite');
+  await runRequest(tx.objectStore(STORES.SYNC_QUEUE).put(change));
+  window.dispatchEvent(new Event('studymate:sync-queued'));
+}
+
+async function queueCloudFileChange(path, operation, file = null) {
+  if (!activeAccountId) return;
+
+  const db = await openDatabase();
+  const change = {
+    id: `files:${path}`,
+    userId: activeAccountId,
+    collection: 'files',
+    recordId: path,
+    operation,
+    payload: file
+      ? { blob: file, name: file.name, type: file.type, size: file.size }
+      : null,
+    updatedAt: new Date().toISOString(),
+  };
+  const tx = db.transaction(STORES.SYNC_QUEUE, 'readwrite');
+  await runRequest(tx.objectStore(STORES.SYNC_QUEUE).put(change));
+  window.dispatchEvent(new Event('studymate:sync-queued'));
+}
+
+export async function getPendingCloudChanges() {
+  const db = await openDatabase();
+  const tx = db.transaction(STORES.SYNC_QUEUE, 'readonly');
+  return runRequest(tx.objectStore(STORES.SYNC_QUEUE).getAll());
+}
+
+export async function getSyncState(id) {
+  const db = await openDatabase();
+  const tx = db.transaction(STORES.SYNC_STATE, 'readonly');
+  const entry = await runRequest(tx.objectStore(STORES.SYNC_STATE).get(id));
+  return entry?.value ?? null;
+}
+
+export async function setSyncState(id, value) {
+  const db = await openDatabase();
+  const tx = db.transaction(STORES.SYNC_STATE, 'readwrite');
+  await runRequest(tx.objectStore(STORES.SYNC_STATE).put({ id, value }));
+}
+
+export async function removePendingCloudChanges(ids) {
+  if (ids.length === 0) return;
+  const db = await openDatabase();
+  const tx = db.transaction(STORES.SYNC_QUEUE, 'readwrite');
+  const store = tx.objectStore(STORES.SYNC_QUEUE);
+  for (const id of ids) store.delete(id);
+  await new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('Could not clear synced changes.'));
+  });
+}
+
+export async function getStudyDataSnapshot(databaseName) {
+  const db = await openDatabase(databaseName);
+  const stores = [...STUDY_DATA_STORES, STORES.FILES];
+  const tx = db.transaction(stores, 'readonly');
+  const entries = await Promise.all(
+    stores.map(async (storeName) => [
+      storeName,
+      await runRequest(tx.objectStore(storeName).getAll()),
+    ]),
+  );
+  return Object.fromEntries(entries);
+}
+
+export async function getLegacyStudyDataSnapshot() {
+  return getStudyDataSnapshot(DB_NAME);
+}
+
+export async function saveAccountRecord(collection, record) {
+  if (!STUDY_DATA_STORES.includes(collection)) {
+    throw new Error(`Unsupported StudyMate data collection: ${collection}`);
+  }
+  if (!record?.id) throw new Error('A record ID is required for cloud sync.');
+
+  const db = await openDatabase();
+  const tx = db.transaction(collection, 'readwrite');
+  await runRequest(tx.objectStore(collection).put(record));
+  await queueCloudChange(collection, record.id, record);
+}
+
+export async function importLegacyStudyData(snapshot, userId) {
+  if (!activeAccountId || activeAccountId !== userId) {
+    throw new Error('Sign in to the account that will receive this local data.');
+  }
+
+  const fileRefs = new Map();
+  for (const fileRecord of snapshot[STORES.FILES] || []) {
+    if (!fileRecord.blob) continue;
+    const name = fileRecord.name || 'attachment';
+    const file = fileRecord.blob instanceof File
+      ? fileRecord.blob
+      : new File([fileRecord.blob], name, {
+        type: fileRecord.type || 'application/octet-stream',
+      });
+    const path = `${userId}/import/${encodeURIComponent(fileRecord.id)}/${encodeURIComponent(name)}`;
+    const savedFile = await saveFileBlob(file, path);
+    fileRefs.set(fileRecord.id, savedFile.fileBlobRef);
+  }
+
+  for (const collection of STUDY_DATA_STORES) {
+    for (const record of snapshot[collection] || []) {
+      let importedRecord = record;
+      if (collection === STORES.RESOURCES && record.fileBlobRef) {
+        const fileBlobRef = fileRefs.get(record.fileBlobRef);
+        if (!fileBlobRef) {
+          throw new Error(`Could not find the local file for “${record.title}”.`);
+        }
+        importedRecord = { ...record, fileBlobRef };
+      }
+      await saveAccountRecord(collection, importedRecord);
+    }
+  }
+}
+
+export async function replaceAccountStudyData(recordsByCollection) {
+  const db = await openDatabase();
+  const transactionStores = [...STUDY_DATA_STORES];
+  const tx = db.transaction(transactionStores, 'readwrite');
+
+  for (const storeName of transactionStores) {
+    const store = tx.objectStore(storeName);
+    store.clear();
+    const records = recordsByCollection[storeName] || [];
+    for (const record of records) store.put(record);
+  }
+
+  await new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('Could not refresh local account data.'));
+  });
 }
 
 /* ---------------- Resources & Files ---------------- */
@@ -134,10 +318,15 @@ export async function getResourceById(id) {
 
 export async function saveFileBlob(file, existingId = null) {
   const db = await openDatabase();
-  const id = existingId || createId('file');
+  const name = file.name || 'attachment';
+  const id = activeAccountId
+    ? existingId?.startsWith(`${activeAccountId}/`)
+      ? existingId
+      : `${activeAccountId}/${createId('file')}/${encodeURIComponent(name)}`
+    : existingId || createId('file');
   const record = {
     id,
-    name: file.name,
+    name,
     type: file.type || 'application/octet-stream',
     size: file.size || 0,
     blob: file,
@@ -146,6 +335,7 @@ export async function saveFileBlob(file, existingId = null) {
 
   const tx = db.transaction(STORES.FILES, 'readwrite');
   await runRequest(tx.objectStore(STORES.FILES).put(record));
+  await queueCloudFileChange(id, 'upsert', file);
 
   return {
     fileBlobRef: id,
@@ -159,7 +349,31 @@ export async function getFileBlob(fileBlobRef) {
   if (!fileBlobRef) return null;
   const db = await openDatabase();
   const tx = db.transaction(STORES.FILES, 'readonly');
-  return runRequest(tx.objectStore(STORES.FILES).get(fileBlobRef));
+  const cached = await runRequest(tx.objectStore(STORES.FILES).get(fileBlobRef));
+  if (cached || !activeAccountId || !fileBlobRef.startsWith(`${activeAccountId}/`)) {
+    return cached;
+  }
+
+  const { data, error } = await supabase.storage
+    .from('studymate-files')
+    .download(fileBlobRef);
+  if (error) throw new Error(`Could not download this file from your account: ${error.message}`);
+
+  const encodedName = fileBlobRef.split('/').pop() || 'attachment';
+  const name = decodeFileName(encodedName);
+  const file = new File([data], name, { type: data.type || 'application/octet-stream' });
+  const record = {
+    id: fileBlobRef,
+    name,
+    type: file.type,
+    size: file.size,
+    blob: file,
+    createdAt: new Date().toISOString(),
+  };
+  const cacheDb = await openDatabase();
+  const cacheTx = cacheDb.transaction(STORES.FILES, 'readwrite');
+  await runRequest(cacheTx.objectStore(STORES.FILES).put(record));
+  return record;
 }
 
 export async function deleteFileBlob(fileBlobRef) {
@@ -167,6 +381,9 @@ export async function deleteFileBlob(fileBlobRef) {
   const db = await openDatabase();
   const tx = db.transaction(STORES.FILES, 'readwrite');
   await runRequest(tx.objectStore(STORES.FILES).delete(fileBlobRef));
+  if (activeAccountId && fileBlobRef.startsWith(`${activeAccountId}/`)) {
+    await queueCloudFileChange(fileBlobRef, 'delete');
+  }
 }
 
 export async function saveResourceRecord(resourceData, { file = null, removeFile = false } = {}) {
@@ -176,10 +393,10 @@ export async function saveResourceRecord(resourceData, { file = null, removeFile
 
   const existing = resourceData.id ? await getResourceById(resourceData.id) : null;
   let fileMeta = {
-    fileBlobRef: existing?.fileBlobRef || null,
-    fileName: existing?.fileName || '',
-    fileType: existing?.fileType || '',
-    fileSize: existing?.fileSize || 0,
+    fileBlobRef: existing?.fileBlobRef ?? resourceData.fileBlobRef ?? null,
+    fileName: existing?.fileName || resourceData.fileName || '',
+    fileType: existing?.fileType || resourceData.fileType || '',
+    fileSize: existing?.fileSize || resourceData.fileSize || 0,
   };
 
   if (removeFile && existing?.fileBlobRef) {
@@ -227,6 +444,7 @@ export async function saveResourceRecord(resourceData, { file = null, removeFile
 
   const tx = db.transaction(STORES.RESOURCES, 'readwrite');
   await runRequest(tx.objectStore(STORES.RESOURCES).put(record));
+  await queueCloudChange(STORES.RESOURCES, record.id, record);
   return record;
 }
 
@@ -255,6 +473,12 @@ export async function deleteResourceRecord(id) {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error || new Error('Failed to delete resource.'));
   });
+
+  await Promise.all([
+    queueCloudChange(STORES.RESOURCES, id),
+    ...orphanLogIds.map((logId) => queueCloudChange(STORES.READING_LOGS, logId)),
+    ...orphanSchedIds.map((scheduleId) => queueCloudChange(STORES.SCHEDULES, scheduleId)),
+  ]);
 }
 
 /* ---------------- Reading Logs ---------------- */
@@ -289,6 +513,7 @@ export async function saveReadingLogRecord(logData) {
 
   const tx = db.transaction(STORES.READING_LOGS, 'readwrite');
   await runRequest(tx.objectStore(STORES.READING_LOGS).put(record));
+  await queueCloudChange(STORES.READING_LOGS, record.id, record);
   return record;
 }
 
@@ -296,6 +521,7 @@ export async function deleteReadingLogRecord(id) {
   const db = await openDatabase();
   const tx = db.transaction(STORES.READING_LOGS, 'readwrite');
   await runRequest(tx.objectStore(STORES.READING_LOGS).delete(id));
+  await queueCloudChange(STORES.READING_LOGS, id);
 }
 
 /* ---------------- Study Schedules ---------------- */
@@ -330,6 +556,7 @@ export async function saveScheduleRecord(scheduleData) {
 
   const tx = db.transaction(STORES.SCHEDULES, 'readwrite');
   await runRequest(tx.objectStore(STORES.SCHEDULES).put(record));
+  await queueCloudChange(STORES.SCHEDULES, record.id, record);
   return record;
 }
 
@@ -337,6 +564,7 @@ export async function deleteScheduleRecord(id) {
   const db = await openDatabase();
   const tx = db.transaction(STORES.SCHEDULES, 'readwrite');
   await runRequest(tx.objectStore(STORES.SCHEDULES).delete(id));
+  await queueCloudChange(STORES.SCHEDULES, id);
 }
 
 /* ---------------- Notifications / Reminders ---------------- */
@@ -368,6 +596,7 @@ export async function saveNotificationRecord(notifData) {
 
   const tx = db.transaction(STORES.NOTIFICATIONS, 'readwrite');
   await runRequest(tx.objectStore(STORES.NOTIFICATIONS).put(record));
+  await queueCloudChange(STORES.NOTIFICATIONS, record.id, record);
   return record;
 }
 
@@ -375,6 +604,7 @@ export async function deleteNotificationRecord(id) {
   const db = await openDatabase();
   const tx = db.transaction(STORES.NOTIFICATIONS, 'readwrite');
   await runRequest(tx.objectStore(STORES.NOTIFICATIONS).delete(id));
+  await queueCloudChange(STORES.NOTIFICATIONS, id);
 }
 
 /* ---------------- Academic Tasks ---------------- */
@@ -413,6 +643,7 @@ export async function saveTaskRecord(taskData) {
 
   const tx = db.transaction(STORES.TASKS, 'readwrite');
   await runRequest(tx.objectStore(STORES.TASKS).put(record));
+  await queueCloudChange(STORES.TASKS, record.id, record);
   return record;
 }
 
@@ -420,6 +651,7 @@ export async function deleteTaskRecord(id) {
   const db = await openDatabase();
   const tx = db.transaction(STORES.TASKS, 'readwrite');
   await runRequest(tx.objectStore(STORES.TASKS).delete(id));
+  await queueCloudChange(STORES.TASKS, id);
 }
 
 /* ---------------- Activity Tracking ---------------- */
@@ -448,6 +680,7 @@ export async function saveAppSessionRecord(sessionData) {
 
   const tx = db.transaction(STORES.APP_SESSIONS, 'readwrite');
   await runRequest(tx.objectStore(STORES.APP_SESSIONS).put(record));
+  await queueCloudChange(STORES.APP_SESSIONS, record.id, record);
   return record;
 }
 
@@ -478,6 +711,7 @@ export async function saveStudySessionRecord(sessionData) {
 
   const tx = db.transaction(STORES.STUDY_SESSIONS, 'readwrite');
   await runRequest(tx.objectStore(STORES.STUDY_SESSIONS).put(record));
+  await queueCloudChange(STORES.STUDY_SESSIONS, record.id, record);
   return record;
 }
 
@@ -504,5 +738,6 @@ export async function saveActivityEventRecord(eventData) {
 
   const tx = db.transaction(STORES.ACTIVITY_EVENTS, 'readwrite');
   await runRequest(tx.objectStore(STORES.ACTIVITY_EVENTS).put(record));
+  await queueCloudChange(STORES.ACTIVITY_EVENTS, record.id, record);
   return record;
 }

@@ -64,7 +64,7 @@ export default function ReadingTracker() {
             index="02/04"
             label="Sessions"
             value={String(readingLogs.length)}
-            subtext="Saved in IndexedDB"
+            subtext="Saved locally · syncs to your account"
             icon={BookOpen}
             accent="orange"
           />

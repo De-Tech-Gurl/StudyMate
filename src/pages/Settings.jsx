@@ -146,9 +146,9 @@ export default function Settings() {
             </div>
           </div>
           <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-            Activity records stay in this browser&apos;s local IndexedDB. They are not synchronized
-            to a server. Browser crashes and forced shutdowns may prevent a final event; the next
-            launch reconciles open sessions at their last saved time.
+            Signed-in activity history is saved to your account and synced when online. Activity
+            preferences are saved in this browser for this account. If the browser closes
+            unexpectedly, the next launch reconciles open sessions at their last saved time.
           </p>
         </ArchCard>
 

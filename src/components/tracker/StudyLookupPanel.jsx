@@ -112,8 +112,6 @@ export default function StudyLookupPanel({
   function switchMode(nextMode) {
     if (nextMode === mode) return;
     setMode(nextMode);
-    setActiveTerm('');
-    setInput('');
   }
 
   function runLookup(term) {

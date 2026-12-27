@@ -347,7 +347,7 @@ export default function ResourceDetails() {
                 <div>
                   <p className="text-sm font-bold text-[var(--text-primary)]">{resource.fileName}</p>
                   <p className="font-mono text-[11px] text-[var(--text-secondary)]">
-                    Local IndexedDB file · {formatFileSize(resource.fileSize)}
+                    Cached offline · syncs to your account · {formatFileSize(resource.fileSize)}
                   </p>
                 </div>
               </div>

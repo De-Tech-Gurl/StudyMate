@@ -13,6 +13,7 @@ import {
   DEFAULT_INACTIVITY_THRESHOLD_SECONDS,
   MAX_INACTIVITY_THRESHOLD_SECONDS,
   MIN_INACTIVITY_THRESHOLD_SECONDS,
+  reconcileRecoveredStudySession,
 } from '../utils/activity.js';
 
 const ACTIVITY_PREFERENCES_KEY = 'studymate_activity_preferences_v1';
@@ -20,9 +21,23 @@ const ACTIVITY_RECOVERY_CHANNEL = 'studymate-activity-recovery';
 const CHECKPOINT_INTERVAL_MS = 5000;
 const MAX_ACTIVITY_EVENTS = 500;
 
-function readActivityPreferences() {
+function getActivityPreferencesKey(accountId) {
+  return accountId ? `${ACTIVITY_PREFERENCES_KEY}:${accountId}` : ACTIVITY_PREFERENCES_KEY;
+}
+
+function readActivityPreferences(accountId) {
   try {
-    const raw = window.localStorage.getItem(ACTIVITY_PREFERENCES_KEY);
+    const accountKey = getActivityPreferencesKey(accountId);
+    let raw = window.localStorage.getItem(accountKey);
+
+    if (!raw && accountId) {
+      raw = window.localStorage.getItem(ACTIVITY_PREFERENCES_KEY);
+      if (raw) {
+        window.localStorage.setItem(accountKey, raw);
+        window.localStorage.removeItem(ACTIVITY_PREFERENCES_KEY);
+      }
+    }
+
     const parsed = raw ? JSON.parse(raw) : {};
     const threshold = Number(parsed.inactivityThresholdSeconds);
 
@@ -72,9 +87,11 @@ function replaceById(items, record, field) {
   );
 }
 
-export function useActivityTracker() {
+export function useActivityTracker({ enabled = true, accountId = null } = {}) {
   const location = useLocation();
-  const [activityPreferences, setActivityPreferences] = useState(readActivityPreferences);
+  const [activityPreferences, setActivityPreferences] = useState(
+    () => readActivityPreferences(accountId),
+  );
   const activityPreferencesRef = useRef(activityPreferences);
   const [appSessions, setAppSessions] = useState([]);
   const [studySessions, setStudySessions] = useState([]);
@@ -239,7 +256,7 @@ export function useActivityTracker() {
     };
 
     try {
-      window.localStorage.setItem(ACTIVITY_PREFERENCES_KEY, JSON.stringify(next));
+      window.localStorage.setItem(getActivityPreferencesKey(accountId), JSON.stringify(next));
     } catch {
       throw new Error(
         'Could not save activity preferences. Check that browser storage is available.',
@@ -249,7 +266,7 @@ export function useActivityTracker() {
     activityPreferencesRef.current = next;
     setActivityPreferences(next);
     return next;
-  }, []);
+  }, [accountId]);
 
   const resumeStudySession = useCallback(
     async ({ automatic = false } = {}) => {
@@ -479,6 +496,7 @@ export function useActivityTracker() {
   );
 
   useEffect(() => {
+    if (!enabled) return undefined;
     let cancelled = false;
     let recoveryChannel = null;
 
@@ -549,22 +567,10 @@ export function useActivityTracker() {
         for (const session of savedStudySessions) {
           if (session.endedAt || session.status !== 'active') continue;
           if (activeAppSessionIds.has(session.appSessionId)) continue;
-          const lastSeenAt = session.lastSeenAt || session.startedAt;
-          const lastSeenMs = Date.parse(lastSeenAt);
-          const lastActivityMs = Date.parse(session.lastActivityAt || session.startedAt);
-          const startedMs = Date.parse(session.startedAt);
-          const safeLastSeenMs = Number.isFinite(lastSeenMs)
-            ? lastSeenMs
-            : Number.isFinite(startedMs)
-              ? startedMs
-              : Date.now();
-          const safeStartedMs = Number.isFinite(startedMs) ? startedMs : safeLastSeenMs;
-          const inactivityDeadline =
-            (Number.isFinite(lastActivityMs) ? lastActivityMs : safeLastSeenMs) +
-            activityPreferencesRef.current.inactivityThresholdSeconds * 1000;
-          const reconciledEnd = new Date(
-            Math.max(safeStartedMs, Math.min(safeLastSeenMs, inactivityDeadline)),
-          ).toISOString();
+          const { lastSeenAt, reconciledEnd } = reconcileRecoveredStudySession(
+            session,
+            activityPreferencesRef.current.inactivityThresholdSeconds,
+          );
           const activeIntervals = closeLastInterval(session.activeIntervals, reconciledEnd);
           const recovered = await saveStudySessionRecord({
             ...session,
@@ -638,10 +644,10 @@ export function useActivityTracker() {
       cancelled = true;
       recoveryChannel?.close();
     };
-  }, []);
+  }, [enabled]);
 
   useEffect(() => {
-    if (activityLoading || !activityStorageReady || !activityPreferences.enabled) {
+    if (!enabled || activityLoading || !activityStorageReady || !activityPreferences.enabled) {
       return undefined;
     }
 
@@ -862,6 +868,7 @@ export function useActivityTracker() {
     activityLoading,
     activityStorageReady,
     activityPreferences.enabled,
+    enabled,
     closeAppSession,
     flushActivity,
     publishAppSession,
@@ -871,6 +878,7 @@ export function useActivityTracker() {
   ]);
 
   useEffect(() => {
+    if (!enabled) return;
     const match = location.pathname.match(/^\/library\/([^/]+)$/);
     if (!match) {
       lastResourcePathRef.current = '';
@@ -885,6 +893,7 @@ export function useActivityTracker() {
     });
   }, [
     location.pathname,
+    enabled,
     currentAppSession?.id,
     activityPreferences.enabled,
     recordActivityEvent,

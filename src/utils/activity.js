@@ -25,6 +25,31 @@ export function calculateActiveInterval(
   };
 }
 
+export function reconcileRecoveredStudySession(
+  session,
+  inactivityThresholdSeconds,
+  nowMs = Date.now(),
+) {
+  const lastSeenAt = session.lastSeenAt || session.startedAt;
+  const lastSeenMs = Date.parse(lastSeenAt);
+  const lastActivityMs = Date.parse(session.lastActivityAt || session.startedAt);
+  const startedMs = Date.parse(session.startedAt);
+  const safeLastSeenMs = Number.isFinite(lastSeenMs)
+    ? lastSeenMs
+    : Number.isFinite(startedMs)
+      ? startedMs
+      : nowMs;
+  const safeStartedMs = Number.isFinite(startedMs) ? startedMs : safeLastSeenMs;
+  const inactivityDeadline =
+    (Number.isFinite(lastActivityMs) ? lastActivityMs : safeLastSeenMs) +
+    inactivityThresholdSeconds * 1000;
+  const reconciledEnd = new Date(
+    Math.max(safeStartedMs, Math.min(safeLastSeenMs, inactivityDeadline)),
+  ).toISOString();
+
+  return { lastSeenAt, reconciledEnd };
+}
+
 export function capOpenActiveIntervals(sessions, inactivityThresholdSeconds, nowMs) {
   return sessions.map((session) => {
     if (session.status !== 'active') return session;

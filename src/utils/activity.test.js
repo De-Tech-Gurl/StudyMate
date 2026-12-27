@@ -4,6 +4,7 @@ import {
   calculateActiveInterval,
   formatDuration,
   getActivityDurationInRange,
+  reconcileRecoveredStudySession,
 } from './activity.js';
 
 const session = {
@@ -34,6 +35,20 @@ test('does not count active time while the page is hidden', () => {
 
   assert.equal(result.seconds, 0);
   assert.equal(result.pauseReason, 'hidden');
+});
+
+test('recovers an interrupted session no later than its inactivity deadline', () => {
+  const result = reconcileRecoveredStudySession(
+    {
+      startedAt: '2026-06-15T10:00:00.000Z',
+      lastActivityAt: '2026-06-15T10:05:00.000Z',
+      lastSeenAt: '2026-06-15T10:30:00.000Z',
+    },
+    300,
+  );
+
+  assert.equal(result.lastSeenAt, '2026-06-15T10:30:00.000Z');
+  assert.equal(result.reconciledEnd, '2026-06-15T10:10:00.000Z');
 });
 
 test('splits a presence interval across local calendar days', () => {

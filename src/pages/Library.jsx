@@ -108,7 +108,7 @@ export default function Library() {
                   Import {legacyStagedBooks.length} book{legacyStagedBooks.length === 1 ? '' : 's'} you saved in Phase 3?
                 </p>
                 <p className="text-xs text-[var(--text-primary)]/70">
-                  Move them into your permanent IndexedDB library with one click.
+                  Move them into your StudyMate library with one click.
                 </p>
               </div>
             </div>
@@ -275,7 +275,7 @@ export default function Library() {
                   Add your first textbook, PDF, or lecture deck
                 </h2>
                 <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-[var(--text-primary)]/70">
-                  Everything you add is stored locally in IndexedDB (including file attachments) so your library loads instantly and works offline.
+                  Your library and file attachments are cached in this browser for offline use and synced to your account when you&apos;re online.
                 </p>
                 <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
                   <button
@@ -369,7 +369,7 @@ export default function Library() {
             </h3>
             <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-primary)]/70">
               This removes the resource record
-              {deleteTarget.fileName ? ` and attached file (${deleteTarget.fileName})` : ''} from your local IndexedDB library. This cannot be undone.
+              {deleteTarget.fileName ? ` and attached file (${deleteTarget.fileName})` : ''} from your account and this browser. This cannot be undone.
             </p>
             <div className="mt-6 flex items-center justify-end gap-2.5">
               <button

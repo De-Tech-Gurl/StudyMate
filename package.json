@@ -9,10 +9,12 @@
     "worker:deploy": "wrangler deploy",
     "build": "vite build",
     "lint": "eslint .",
-    "test": "node --test src/utils/activity.test.js src/utils/resourceSuggestions.test.js src/utils/analytics.test.js src/utils/tasks.test.js src/utils/openLibraryPreview.test.js src/utils/jsonPlaceholder.test.js worker/index.test.js",
+    "test": "node --test src/utils/activity.test.js src/utils/resourceSuggestions.test.js src/utils/analytics.test.js src/utils/tasks.test.js src/utils/openLibraryPreview.test.js src/utils/jsonPlaceholder.test.js src/utils/cloudRecords.test.js src/utils/progress.test.js src/utils/dateTime.test.js src/utils/validation.test.js src/services/reminderService.test.js worker/index.test.js",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.121.0",
     "@tailwindcss/vite": "^4.3.5",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",

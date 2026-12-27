@@ -7,6 +7,7 @@ import MonoBadge from '../components/ui/MonoBadge.jsx';
 import SplitPillButton from '../components/ui/SplitPillButton.jsx';
 import StudyMateLogo from '../components/ui/StudyMateLogo.jsx';
 import StudyDeskMatrix from '../components/welcome/StudyDeskMatrix.jsx';
+import { useAuth } from '../hooks/useAuth.js';
 
 const rotatingPhrases = [
   'reading goals',
@@ -28,38 +29,35 @@ const folderShowcase = [
     tab: '01 · LIBRARY',
     tone: 'lavender',
     title: 'Your books, notes & slides',
-    text: 'Store titles, authors, subjects, total pages, target dates, and local document references in IndexedDB.',
-    to: '/library',
+    text: 'Keep your books, class notes, and study files organized together in one private library.',
     points: ['PDF, DOCX, PPTX & notes', 'Searchable shelf & detail view'],
   },
   {
     tab: '02 · TRACKER',
     tone: 'purple',
     title: 'Every page accounted for',
-    text: 'Record your last completed page or chapter and see percentages, remaining units, and reading notes.',
-    to: '/tracker',
+    text: 'Pick up where you left off with page or chapter progress, reading notes, and session history.',
     points: ['Resume from exact page', 'Session reading summaries'],
   },
   {
     tab: '03 · SCHEDULE',
     tone: 'orange',
     title: 'Plans that fit real weeks',
-    text: 'Set recurring study days, preferred times, and per-session targets with gentle in-app reminders.',
-    to: '/schedule',
+    text: 'Build a realistic weekly plan with recurring sessions, study targets, and gentle reminders.',
     points: ['Daily & weekday routines', 'Calendar & agenda views'],
   },
   {
     tab: '04 · ACTIVITY',
     tone: 'pale',
     title: 'Honest study-time totals',
-    text: 'Separate raw application presence from qualifying active focus using Page Visibility and inactivity rules.',
-    to: '/activity',
-    points: ['Away/return event log', 'Interrupted session recovery'],
+    text: 'Understand the difference between time in StudyMate and time spent in an active study session.',
+    points: ['Daily and weekly totals', 'Recover sessions after interruptions'],
   },
 ];
 
 export default function Welcome() {
   const [phraseIndex, setPhraseIndex] = useState(0);
+  const { user, loading: authLoading } = useAuth();
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -89,7 +87,28 @@ export default function Welcome() {
             </a>
           </nav>
 
-          <SplitPillButton label="Enter Workspace" to="/dashboard" size="sm" variant="ink" />
+          {authLoading ? (
+            <span role="status" className="px-3 text-xs text-[var(--text-secondary)]">
+              Loading workspace…
+            </span>
+          ) : user ? (
+            <SplitPillButton label="Enter Workspace" to="/dashboard" size="sm" variant="ink" />
+          ) : (
+            <div className="flex items-center gap-2">
+              <Link
+                to="/auth"
+                className="rounded-full px-3 py-2 text-xs font-semibold text-[var(--text-primary)]/75 transition hover:bg-[var(--pale-lavender)] hover:text-[var(--primary-purple)]"
+              >
+                Sign in
+              </Link>
+              <SplitPillButton
+                label="Create account"
+                to="/auth?mode=signup"
+                size="sm"
+                variant="ink"
+              />
+            </div>
+          )}
         </div>
       </header>
 
@@ -113,16 +132,22 @@ export default function Welcome() {
 
             <div className="space-y-4 lg:col-span-4 lg:pb-1">
               <p className="text-sm leading-relaxed text-[var(--text-primary)]/70 sm:text-[15px]">
-                Organize coursework, track every page you read, schedule realistic study blocks, and measure genuine active focus — all in one calm workspace.
+                Organize coursework, track every page you read, plan realistic study blocks, and understand your focus in one private workspace. Your account keeps your data available across devices.
               </p>
               <div className="flex flex-wrap items-center gap-3">
                 <SplitPillButton
-                  label="Open Dashboard"
-                  to="/dashboard"
+                  label={user ? 'Open dashboard' : 'Create your account'}
+                  to={user ? '/dashboard' : '/auth?mode=signup'}
                   size="md"
                   variant="purple"
                   pulse
                 />
+                <a
+                  href="#modules"
+                  className="rounded-full px-4 py-2.5 text-xs font-semibold text-[var(--text-primary)]/75 transition hover:bg-white hover:text-[var(--primary-purple)]"
+                >
+                  Explore features
+                </a>
               </div>
             </div>
           </div>
@@ -181,7 +206,7 @@ export default function Welcome() {
                 Built around real student workflows
               </h2>
             </div>
-            <MonoBadge tone="outline">10 Routes · Local-First</MonoBadge>
+            <MonoBadge tone="outline">Private account · Offline-friendly</MonoBadge>
           </div>
 
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
@@ -206,10 +231,10 @@ export default function Welcome() {
                     ))}
                   </ul>
                   <Link
-                    to={item.to}
+                    to={user ? '/dashboard' : '/auth?mode=signup'}
                     className="font-mono-label mt-4 inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--primary-purple)] hover:underline"
                   >
-                    Open module
+                    {user ? 'Open dashboard' : 'Create account to explore'}
                     <ArrowUpRight size={12} />
                   </Link>
                 </div>
@@ -224,26 +249,28 @@ export default function Welcome() {
         <div className="mx-auto max-w-4xl">
           <ArchCard hairlines dotColor="var(--primary-purple)" className="px-6 py-12 text-center sm:px-12 sm:py-16">
             <MonoBadge tone="lavender" dot>
-              Phase 2 · UI Foundation
+              Your private study workspace
             </MonoBadge>
             <h2 className="mt-5 text-3xl font-extrabold tracking-[-0.03em] text-[var(--text-primary)] sm:text-5xl">
               Start your study loop here
             </h2>
             <p className="font-hand mt-2 text-2xl font-medium text-[var(--primary-purple)] sm:text-3xl">
-              One workspace, every reading goal, transparent focus tracking
+              Keep your study life organized, wherever you sign in
             </p>
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
               <SplitPillButton
-                label="Open Dashboard"
-                to="/dashboard"
+                label={user ? 'Open dashboard' : 'Create your account'}
+                to={user ? '/dashboard' : '/auth?mode=signup'}
                 size="lg"
-                variant="ink"
+                variant="purple"
                 pulse
               />
-              <SplitPillButton label="Explore Library" to="/library" size="lg" variant="soft" />
+              {!user && (
+                <SplitPillButton label="Sign in" to="/auth" size="lg" variant="soft" />
+              )}
             </div>
-            <p className="font-mono-label mt-8 text-[10px] text-[var(--text-secondary)]">
-              Built with React · Vite · Tailwind · Open Library · Wikipedia · Dictionary API
+            <p className="mt-8 text-xs text-[var(--text-secondary)]">
+              Your study data is private to your account and syncs when you&apos;re online.
             </p>
           </ArchCard>
         </div>
