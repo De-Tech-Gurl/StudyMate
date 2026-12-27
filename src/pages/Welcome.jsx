@@ -88,25 +88,49 @@ export default function Welcome() {
           </nav>
 
           {authLoading ? (
-            <span role="status" className="px-3 text-xs text-[var(--text-secondary)]">
-              Loading workspace…
+            <span role="status" className="px-2 text-[10px] text-[var(--text-secondary)] sm:px-3 sm:text-xs">
+              Loading…
             </span>
           ) : user ? (
-            <SplitPillButton label="Enter Workspace" to="/dashboard" size="sm" variant="ink" />
+            <>
+              <Link
+                to="/dashboard"
+                aria-label="Enter workspace"
+                className="rounded-full bg-[var(--text-primary)] px-3 py-2 text-[11px] font-semibold text-white transition hover:bg-[var(--primary-purple)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary-purple)] sm:hidden"
+              >
+                Open
+              </Link>
+              <span className="hidden sm:block">
+                <SplitPillButton
+                  label="Enter Workspace"
+                  to="/dashboard"
+                  size="sm"
+                  variant="ink"
+                />
+              </span>
+            </>
           ) : (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
               <Link
                 to="/auth"
-                className="rounded-full px-3 py-2 text-xs font-semibold text-[var(--text-primary)]/75 transition hover:bg-[var(--pale-lavender)] hover:text-[var(--primary-purple)]"
+                className="rounded-full px-2.5 py-2 text-[11px] font-semibold text-[var(--text-primary)]/75 transition hover:bg-[var(--pale-lavender)] hover:text-[var(--primary-purple)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary-purple)] sm:px-3 sm:text-xs"
               >
                 Sign in
               </Link>
-              <SplitPillButton
-                label="Create account"
+              <Link
                 to="/auth?mode=signup"
-                size="sm"
-                variant="ink"
-              />
+                className="rounded-full bg-[var(--text-primary)] px-3 py-2 text-[11px] font-semibold text-white transition hover:bg-[var(--primary-purple)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary-purple)] sm:hidden"
+              >
+                Sign up
+              </Link>
+              <span className="hidden sm:block">
+                <SplitPillButton
+                  label="Create account"
+                  to="/auth?mode=signup"
+                  size="sm"
+                  variant="ink"
+                />
+              </span>
             </div>
           )}
         </div>
